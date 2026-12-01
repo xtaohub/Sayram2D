@@ -1,0 +1,80 @@
+#pragma once
+
+#include <cstddef>
+#include <stdexcept>
+
+#include "array_view.h"
+#include "solver2d/boundary_conditions.h"
+
+namespace sayram::solver2d {
+
+// Cell-centered coefficient views plus a non-owning reference to the
+// caller-owned boundary configuration. The caller must keep the
+// BoundaryConditions object and the coefficient arrays alive for as long as
+// this Equation is used. Changes to the boundary descriptor, its views, or its
+// values are visible to subsequent solves.
+class Equation {
+ public:
+  Equation(ArrayView2D<const double> G, ArrayView2D<const double> D11,
+           ArrayView2D<const double> D12, ArrayView2D<const double> D22,
+           const BoundaryConditions& bc)
+      : G_(G), D11_(D11), D12_(D12), D22_(D22), bc_(bc) {
+    if (G_.empty() || D11_.empty() || D12_.empty() || D22_.empty()) {
+      throw std::invalid_argument(
+          "Equation: coefficient views must be non-empty");
+    }
+    if (G_.extent1() != D11_.extent1() || G_.extent1() != D12_.extent1() ||
+        G_.extent1() != D22_.extent1() || G_.extent2() != D11_.extent2() ||
+        G_.extent2() != D12_.extent2() || G_.extent2() != D22_.extent2()) {
+      throw std::invalid_argument(
+          "Equation: G, D11, D12, and D22 must have identical extents");
+    }
+  }
+
+  // BoundaryConditions must be owned by the caller; reject temporaries.
+  Equation(ArrayView2D<const double> G, ArrayView2D<const double> D11,
+           ArrayView2D<const double> D12, ArrayView2D<const double> D22,
+           BoundaryConditions&& bc) = delete;
+
+  double G(std::size_t i, std::size_t j) const noexcept { return G_(i, j); }
+  double D11(std::size_t i, std::size_t j) const noexcept { return D11_(i, j); }
+  double D12(std::size_t i, std::size_t j) const noexcept { return D12_(i, j); }
+  double D22(std::size_t i, std::size_t j) const noexcept { return D22_(i, j); }
+  ArrayView2D<const double> G_view() const noexcept { return G_; }
+  ArrayView2D<const double> D11_view() const noexcept { return D11_; }
+  ArrayView2D<const double> D12_view() const noexcept { return D12_; }
+  ArrayView2D<const double> D22_view() const noexcept { return D22_; }
+
+  // Cell-centered inverse loss 1/tau. Values must be nonnegative.
+  // Omit set_loss for no loss; negative values are rejected by Solver::solve.
+  void set_loss(ArrayView2D<const double> inv_tau) {
+    if (inv_tau.extent1() != G_.extent1() ||
+        inv_tau.extent2() != G_.extent2()) {
+      throw std::invalid_argument(
+          "Equation::set_loss: inverse loss field has the wrong extents");
+    }
+    inv_tau_ = inv_tau;
+  }
+
+  bool has_loss() const noexcept { return !inv_tau_.empty(); }
+
+  double inv_tau(std::size_t i, std::size_t j) const noexcept {
+    return inv_tau_.empty() ? 0.0 : inv_tau_(i, j);
+  }
+
+  ArrayView2D<const double> inv_tau_view() const noexcept { return inv_tau_; }
+
+  // Non-owning accessor; the caller's BoundaryConditions object must outlive
+  // this Equation.
+  const BoundaryConditions& bc() const noexcept { return bc_; }
+
+ private:
+  ArrayView2D<const double> G_;
+  ArrayView2D<const double> D11_;
+  ArrayView2D<const double> D12_;
+  ArrayView2D<const double> D22_;
+  ArrayView2D<const double> inv_tau_{};
+  const BoundaryConditions& bc_;
+};
+
+}  // namespace sayram::solver2d
